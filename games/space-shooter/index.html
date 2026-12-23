@@ -1,0 +1,77 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Space Shooter</title>
+<style>
+html,body{height:100%;margin:0}
+body{background:#090b1a;color:#fff;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+main{height:100%;max-width:420px;margin:auto;padding:8px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+button{background:#ffd166;color:#1d1600;border:0;border-radius:8px;font:700 15px system-ui,sans-serif;padding:9px 14px;touch-action:manipulation}
+.stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center;align-items:center}
+canvas{width:100%;height:100%;object-fit:contain;touch-action:none}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;background:#000b;padding:16px;border-radius:10px}
+#msg[hidden]{display:none}
+h1{margin:0;font-size:32px;color:#ffd166}
+</style>
+<main>
+<header><span>Score <b id="s">0</b></span><span>Best <b id="b">0</b></span><button id="snd"></button></header>
+<div class="stage"><canvas id="c" width="360" height="600"></canvas><div id="msg"><h1 id="t">Space Shooter</h1><div id="d">Drag to move your ship (or use ← →). It fires automatically.</div><button id="go">Play</button></div></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),KEY='space-shooter-best';
+let ac,muted=false,best=0,score=0,state='menu';
+try{muted=localStorage.getItem('muted')==='1';best=+localStorage.getItem(KEY)||0}catch(e){}
+function audio(){if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(A)ac=new A()}if(ac&&ac.state==='suspended')ac.resume();return ac}
+function beep(f,dur,type='square',when=0,to=f,vol=.1){
+ if(muted||!audio())return;
+ const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
+ o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+dur);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+const label=()=>$('snd').textContent=muted?'Sound: Off':'Sound: On';
+$('snd').onclick=e=>{muted=!muted;try{localStorage.setItem('muted',muted?'1':'0')}catch(x){}label();e.target.blur();beep(660,.08)};
+label();$('b').textContent=best;
+function setScore(n){score=n;$('s').textContent=n;if(n>best){best=n;$('b').textContent=n;try{localStorage.setItem(KEY,n)}catch(e){}}}
+function show(t,d,b){$('t').textContent=t;$('d').textContent=d;$('go').textContent=b;$('msg').hidden=false}
+function start(){audio();$('go').blur();setScore(0);reset();state='run';$('msg').hidden=true;beep(520,.1);beep(880,.15,'square',.1)}
+function over(t='Game Over'){state='over';beep(220,.5,'sawtooth',0,40,.25);show(t,'Your score: '+score,'Play again')}
+$('go').onclick=start;
+
+const c=$('c'),x=c.getContext('2d');let dir=0,last=0;const keys={};let touch=0;
+addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','a','d',' '].includes(e.key)){e.preventDefault();keys[e.key]=1}});
+addEventListener('keyup',e=>delete keys[e.key]);
+addEventListener('blur',()=>{for(const k in keys)delete keys[k];touch=0});
+const side=e=>{const r=c.getBoundingClientRect();return e.clientX<r.left+r.width/2?-1:1};
+function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;dir=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0)||touch;if(state==='run'&&!document.hidden)update(dt);draw();requestAnimationFrame(loop)}
+
+let ship,shots,foes,fire,spawn,time,lives,safe,drag=false;
+function reset(){ship=180;shots=[];foes=[];fire=0;spawn=.5;time=0;lives=3;safe=0}
+function update(dt){
+ time+=dt;safe-=dt;ship=Math.max(22,Math.min(338,ship+dir*320*dt));
+ if((fire-=dt)<=0){shots.push({x:ship,y:520});fire=.28;beep(900,.07,'square',0,300,.03)}
+ if((spawn-=dt)<=0){foes.push({x:25+Math.random()*310,y:-25,v:90+Math.random()*50+time*2,hp:Math.random()<.15?3:1});spawn=Math.max(.35,1-time/120)}
+ for(const s of shots)s.y-=520*dt;
+ for(const f of foes){f.y+=f.v*dt;
+  for(const s of shots)if(f.hp>0&&!s.dead&&Math.abs(s.x-f.x)<22&&Math.abs(s.y-f.y)<22){s.dead=1;if(--f.hp<=0){setScore(score+10);beep(180,.18,'sawtooth',0,50,.15)}}
+  const hit=Math.abs(f.x-ship)<34&&Math.abs(f.y-540)<30;
+  if(f.hp>0&&(hit||f.y>600)){f.hp=0;if(safe<=0){lives--;safe=1;beep(120,.3,'square',0,40,.2)}}
+ }
+ shots=shots.filter(s=>!s.dead&&s.y>-10);foes=foes.filter(f=>f.hp>0);
+ if(lives<=0)over();
+}
+function draw(){
+ x.fillStyle='#0d1026';x.fillRect(0,0,360,600);
+ x.fillStyle='#ffffff77';for(let i=0;i<50;i++)x.fillRect(i*83%360,(i*137+time*(30+i%3*25))%600,2,2);
+ x.fillStyle='#ffd166';for(const s of shots)x.fillRect(s.x-2,s.y-8,4,14);
+ for(const f of foes){x.fillStyle=f.hp>1?'#c06cff':'#ff5d6c';x.beginPath();x.moveTo(f.x,f.y+20);x.lineTo(f.x-22,f.y-14);x.lineTo(f.x+22,f.y-14);x.fill()}
+ if(!(safe>0&&(safe*10|0)%2)){x.fillStyle='#5ee7ff';x.beginPath();x.moveTo(ship,515);x.lineTo(ship-22,562);x.lineTo(ship,550);x.lineTo(ship+22,562);x.fill()}
+ x.fillStyle='#fff';x.font='bold 18px system-ui';x.fillText('Lives: '+lives,10,24);
+}
+const to=e=>{const r=c.getBoundingClientRect(),k=Math.min(r.width/360,r.height/600);ship=Math.max(22,Math.min(338,(e.clientX-r.left-(r.width-360*k)/2)/k))};
+c.onpointerdown=e=>{if(state==='run'){drag=true;to(e);c.setPointerCapture(e.pointerId)}};
+c.onpointermove=e=>{if(drag&&state==='run')to(e)};
+c.onpointerup=c.onpointercancel=()=>drag=false;
+reset();requestAnimationFrame(loop);
+</script>
