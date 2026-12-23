@@ -1,0 +1,90 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tic Tac Toe Duel</title>
+<meta name="claude:search" content="HTML5 tic tac toe game, also called noughts and crosses. Play against the computer on easy or hard, or with a friend on one screen. A running scoreboard counts wins and draws.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#1d3b34;--fg:#f2f5ea;--cell:#27493f;--x:#ffd166;--o:#8fd3ff;color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif}
+main{max-width:360px;margin:auto;padding:20px 16px;display:flex;flex-direction:column;gap:14px;text-align:center}
+h1{margin:0;font-size:28px}
+select,button{font:inherit;border-radius:8px;border:0;padding:10px;background:var(--cell);color:var(--fg)}
+#g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#g button{aspect-ratio:1;font-size:56px;font-weight:800;padding:0;cursor:pointer}
+#g .X{color:var(--x)}#g .O{color:var(--o)}
+#g .win{outline:4px solid var(--fg)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--x)}
+#new{background:var(--x);color:#1d1600;font-weight:700}
+#sc{font-variant-numeric:tabular-nums}
+</style>
+<main>
+<h1>Tic Tac Toe</h1>
+<select id="mode" aria-label="Game mode"><option value="easy">Computer: Easy</option><option value="hard">Computer: Hard</option><option value="two">2 Players</option></select>
+<div id="sc"></div>
+<div id="st" aria-live="polite"></div>
+<div id="g"></div>
+<button id="new">New game</button>
+<button id="snd">Sound: On</button>
+</main>
+<script>
+let ac,muted=false;
+try{muted=localStorage.getItem('muted')==='1'}catch(e){}
+function audio(){if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(A)ac=new A()}if(ac&&ac.state==='suspended')ac.resume();return ac}
+function beep(f,dur,type='square',when=0,to=f,vol=.12){
+ if(muted||!audio())return;
+ const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
+ o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+dur);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+const $=i=>document.getElementById(i);
+const L=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let b,turn,over,timer,score={X:0,O:0,D:0};
+const line=b=>L.find(([a,c,d])=>b[a]&&b[a]===b[c]&&b[a]===b[d]);
+const free=b=>b.map((v,i)=>v?-1:i).filter(i=>i>=0);
+function minimax(p,depth){
+ if(line(b))return depth-10; // the previous player has won
+ const f=free(b);if(!f.length)return 0;
+ let top=-99;
+ for(const i of f){b[i]=p;top=Math.max(top,-minimax(p==='X'?'O':'X',depth+1));b[i]=''}
+ return top;
+}
+function computer(){
+ const f=free(b);let pick=f[Math.random()*f.length|0];
+ if($('mode').value==='hard'){
+  let top=-99;
+  for(const i of f){b[i]='O';const s=-minimax('X',1);b[i]='';if(s>top){top=s;pick=i}}
+ }
+ play(pick);
+}
+function play(i){
+ const p=turn;b[i]=turn;const w=line(b);beep(p==='X'?620:420,.1,'triangle');
+ if(w){over=true;score[turn]++}else if(!free(b).length){over=true;score.D++}else turn=turn==='X'?'O':'X';
+ if(w){const lost=p==='O'&&$('mode').value!=='two';(lost?[392,330,262]:[523,659,784,1047]).forEach((f,k)=>beep(f,.18,'square',.15+k*.13))}
+ else if(over){beep(300,.2,'sine',.15);beep(300,.3,'sine',.4)}
+ render(w);
+}
+function render(w){
+ const two=$('mode').value==='two';
+ [...$('g').children].forEach((c,i)=>{c.textContent=b[i];c.className=b[i]+(w&&w.includes(i)?' win':'');c.setAttribute('aria-label','Box '+(i+1)+' '+(b[i]||'empty'))});
+ $('sc').textContent=(two?'Player X ':'You (X) ')+score.X+'  ·  Draw '+score.D+'  ·  '+(two?'Player O ':'Computer (O) ')+score.O;
+ $('st').textContent=over?(w?(two?turn+' wins!':turn==='X'?'You win!':'Computer wins!'):'It is a draw!'):(two?turn+"'s turn":turn==='X'?'Your turn':'Computer is thinking...');
+}
+function reset(){clearTimeout(timer);b=Array(9).fill('');turn='X';over=false;render()}
+for(let i=0;i<9;i++){
+ const c=document.createElement('button');
+ c.onclick=()=>{
+  if(over||b[i]||($('mode').value!=='two'&&turn==='O'))return;
+  play(i);
+  if(!over&&$('mode').value!=='two')timer=setTimeout(computer,350);
+ };
+ $('g').append(c);
+}
+$('new').onclick=reset;
+$('mode').onchange=()=>{score={X:0,O:0,D:0};reset()};
+reset();
+const snd=document.getElementById('snd');
+const label=()=>snd.textContent=muted?'Sound: Off':'Sound: On';
+snd.onclick=()=>{muted=!muted;try{localStorage.setItem('muted',muted?'1':'0')}catch(e){}label();if(!muted)beep(660,.08)};
+label();
+</script>
