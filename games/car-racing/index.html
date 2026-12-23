@@ -1,0 +1,99 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Highway Car Racing</title>
+<meta name="claude:search" content="Single player HTML5 car racing game. Steer between four lanes to dodge traffic with arrow keys or touch buttons. Score rises as speed increases.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#14181f;--fg:#f4f1e6;--acc:#ffcc1f;--road:#343a45;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none}
+main{height:100%;max-width:420px;margin:auto;display:flex;flex-direction:column;gap:8px;padding:8px 16px;box-sizing:border-box}
+header{display:flex;justify-content:space-between;align-items:center;font-variant-numeric:tabular-nums}
+.stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center}
+canvas{height:100%;max-width:100%;object-fit:contain;touch-action:none}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;text-align:center;background:#000a;padding:16px}
+#msg[hidden]{display:none}
+h1{margin:0;color:var(--acc);font-size:28px}
+button{background:var(--acc);color:#1a1500;border:0;border-radius:8px;font:700 16px system-ui,sans-serif;padding:10px 18px;touch-action:none}
+.pad{display:flex;gap:12px}.pad button{flex:1;font-size:26px;padding:12px}
+</style>
+<main>
+<header><span>Score <b id="s">0</b></span><span>Best <b id="b">0</b></span><button id="snd">Sound: On</button><button id="p">Pause</button></header>
+<div class="stage"><canvas id="c" width="360" height="600"></canvas>
+<div id="msg"><h1 id="t">Highway Car Racing</h1><div id="d">Dodge the traffic.<br>Use the ← → keys or the buttons below.</div><button id="go">Start race</button></div></div>
+<div class="pad"><button id="l" aria-label="Left">◀</button><button id="r" aria-label="Right">▶</button></div>
+</main>
+<script>
+let ac,muted=false;
+try{muted=localStorage.getItem('muted')==='1'}catch(e){}
+function audio(){if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(A)ac=new A()}if(ac&&ac.state==='suspended')ac.resume();return ac}
+function beep(f,dur,type='square',when=0,to=f,vol=.12){
+ if(muted||!audio())return;
+ const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
+ o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+dur);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+const $=i=>document.getElementById(i),x=$('c').getContext('2d');
+const lane=i=>45+i*90;
+let car,tx,cars,score,speed,gap,scroll=0,state='menu',last=0,best=0;
+try{best=+localStorage.getItem('car-best')||0}catch(e){}
+$('b').textContent=best;
+function reset(){tx=1;car=lane(1);cars=[];score=0;speed=260;gap=0}
+let hum,humGain;
+function engine(){
+ const on=state==='run'&&!muted;
+ if(!hum){if(!on||!audio())return;hum=ac.createOscillator();humGain=ac.createGain();hum.type='sawtooth';humGain.gain.value=0;hum.connect(humGain).connect(ac.destination);hum.start()}
+ hum.frequency.setTargetAtTime(40+speed/8,ac.currentTime,.1);
+ humGain.gain.setTargetAtTime(on?.035:0,ac.currentTime,.03);
+}
+function start(){audio();beep(440,.1);beep(880,.18,'square',.12);if(state!=='pause')reset();state='run';$('msg').hidden=true;$('p').textContent='Pause'}
+function show(t,d,b){$('t').textContent=t;$('d').textContent=d;$('go').textContent=b;$('msg').hidden=false}
+function pause(){if(state==='run'){state='pause';show('Paused','Resume when you are ready.','Resume')}}
+const move=d=>{if(state==='run'){const n=Math.max(0,Math.min(3,tx+d));if(n!==tx){tx=n;beep(300,.09,'triangle',0,600)}}};
+$('go').onclick=start;$('p').onclick=pause;
+$('l').onpointerdown=()=>move(-1);$('r').onpointerdown=()=>move(1);
+$('c').onpointerdown=e=>move(e.offsetX<$('c').clientWidth/2?-1:1);
+addEventListener('keydown',e=>{
+ if(e.key==='ArrowLeft'||e.key==='a'){move(-1);e.preventDefault()}
+ if(e.key==='ArrowRight'||e.key==='d'){move(1);e.preventDefault()}
+ if(e.key==='p'||e.key==='Escape')pause();
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pause()});
+function drawCar(cx,y,color){
+ x.fillStyle='#111';for(const dx of[-28,18])for(const dy of[8,62])x.fillRect(cx+dx,y+dy,10,22);
+ x.fillStyle=color;x.fillRect(cx-22,y,44,94);
+ x.fillStyle='#bfe6ff';x.fillRect(cx-17,y+20,34,18);x.fillRect(cx-17,y+64,34,12);
+}
+function update(dt){
+ speed+=7*dt;score+=speed*dt/25;scroll=(scroll+speed*dt)%80;
+ car+=Math.max(-600*dt,Math.min(600*dt,lane(tx)-car));
+ gap-=speed*dt;
+ if(gap<=0){
+  // one car per row, so a path is always open
+  cars.push({x:lane(Math.random()*4|0),y:-100,c:['#e5484d','#3e8ef7','#30a46c','#b56cf0'][Math.random()*4|0]});
+  gap=Math.max(210,300-score/20);
+ }
+ for(const o of cars)o.y+=speed*dt;
+ cars=cars.filter(o=>o.y<620);
+ $('s').textContent=Math.floor(score);
+ if(cars.some(o=>Math.abs(o.x-car)<46&&o.y+90>480&&o.y<570)){
+  state='over';beep(200,.6,'sawtooth',0,30,.3);beep(90,.5,'square',.05,30,.25);const n=Math.floor(score),rec=n>best;
+  if(rec){best=n;$('b').textContent=n;try{localStorage.setItem('car-best',n)}catch(e){}}
+  show('Crash!',(rec?'New best score: ':'Your score: ')+n,'Play again');
+ }
+}
+function draw(){
+ x.fillStyle='#343a45';x.fillRect(0,0,360,600);
+ x.fillStyle='#ffffff99';for(let i=1;i<4;i++)for(let y=scroll-80;y<600;y+=80)x.fillRect(i*90-3,y,6,40);
+ x.fillStyle='#ffcc1f';x.fillRect(0,0,4,600);x.fillRect(356,0,4,600);
+ for(const o of cars)drawCar(o.x,o.y,o.c);
+ drawCar(car,480,'#ffcc1f');
+}
+function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;if(state==='run')update(dt);engine();draw();requestAnimationFrame(loop)}
+reset();requestAnimationFrame(loop);
+const snd=document.getElementById('snd');
+const label=()=>snd.textContent=muted?'Sound: Off':'Sound: On';
+snd.onclick=()=>{muted=!muted;try{localStorage.setItem('muted',muted?'1':'0')}catch(e){}label();if(!muted)beep(660,.08)};
+label();
+</script>
