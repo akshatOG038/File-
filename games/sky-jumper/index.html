@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sky Jumper</title>
+<style>
+html,body{height:100%;margin:0}
+body{background:#123a5c;color:#fff;font:16px system-ui,sans-serif;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
+main{height:100%;max-width:420px;margin:auto;padding:8px 16px;box-sizing:border-box;display:flex;flex-direction:column;gap:8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:8px;font-variant-numeric:tabular-nums}
+button{background:#ffd166;color:#1d1600;border:0;border-radius:8px;font:700 15px system-ui,sans-serif;padding:9px 14px;touch-action:manipulation}
+.stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center;align-items:center}
+canvas{width:100%;height:100%;object-fit:contain;touch-action:none}
+#msg{position:absolute;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;text-align:center;background:#000b;padding:16px;border-radius:10px}
+#msg[hidden]{display:none}
+h1{margin:0;font-size:32px;color:#ffd166}
+</style>
+<main>
+<header><span>Score <b id="s">0</b></span><span>Best <b id="b">0</b></span><button id="snd"></button></header>
+<div class="stage"><canvas id="c" width="360" height="600"></canvas><div id="msg"><h1 id="t">Sky Jumper</h1><div id="d">Hold the left or right side of the screen (or ← →) to steer. Land on platforms and climb.</div><button id="go">Play</button></div></div>
+</main>
+<script>
+const $=i=>document.getElementById(i),KEY='sky-jumper-best';
+let ac,muted=false,best=0,score=0,state='menu';
+try{muted=localStorage.getItem('muted')==='1';best=+localStorage.getItem(KEY)||0}catch(e){}
+function audio(){if(!ac){const A=window.AudioContext||window.webkitAudioContext;if(A)ac=new A()}if(ac&&ac.state==='suspended')ac.resume();return ac}
+function beep(f,dur,type='square',when=0,to=f,vol=.1){
+ if(muted||!audio())return;
+ const t=ac.currentTime+when,o=ac.createOscillator(),g=ac.createGain();
+ o.type=type;o.frequency.setValueAtTime(f,t);o.frequency.exponentialRampToValueAtTime(to,t+dur);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(.001,t+dur);
+ o.connect(g).connect(ac.destination);o.start(t);o.stop(t+dur);
+}
+const label=()=>$('snd').textContent=muted?'Sound: Off':'Sound: On';
+$('snd').onclick=e=>{muted=!muted;try{localStorage.setItem('muted',muted?'1':'0')}catch(x){}label();e.target.blur();beep(660,.08)};
+label();$('b').textContent=best;
+function setScore(n){score=n;$('s').textContent=n;if(n>best){best=n;$('b').textContent=n;try{localStorage.setItem(KEY,n)}catch(e){}}}
+function show(t,d,b){$('t').textContent=t;$('d').textContent=d;$('go').textContent=b;$('msg').hidden=false}
+function start(){audio();$('go').blur();setScore(0);reset();state='run';$('msg').hidden=true;beep(520,.1);beep(880,.15,'square',.1)}
+function over(t='Game Over'){state='over';beep(220,.5,'sawtooth',0,40,.25);show(t,'Your score: '+score,'Play again')}
+$('go').onclick=start;
+
+const c=$('c'),x=c.getContext('2d');let dir=0,last=0;const keys={};let touch=0;
+addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','a','d',' '].includes(e.key)){e.preventDefault();keys[e.key]=1}});
+addEventListener('keyup',e=>delete keys[e.key]);
+addEventListener('blur',()=>{for(const k in keys)delete keys[k];touch=0});
+const side=e=>{const r=c.getBoundingClientRect();return e.clientX<r.left+r.width/2?-1:1};
+function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;dir=(keys.ArrowRight||keys.d?1:0)-(keys.ArrowLeft||keys.a?1:0)||touch;if(state==='run'&&!document.hidden)update(dt);draw();requestAnimationFrame(loop)}
+
+let p,pl,h;
+const plat=y=>({x:Math.random()*290,y,v:h>1500&&Math.random()<.3?(Math.random()<.5?-70:70):0});
+function reset(){h=0;p={x:180,y:480,vy:-620};pl=[{x:145,y:530,v:0}];for(let y=440;y>-90;y-=90)pl.push(plat(y))}
+function update(dt){
+ p.x=(p.x+dir*280*dt+360)%360;const old=p.y;p.vy+=1100*dt;p.y+=p.vy*dt;
+ for(const q of pl){q.x+=q.v*dt;if(q.x<0||q.x>290){q.v*=-1;q.x=Math.max(0,Math.min(290,q.x))}
+  if(p.vy>0&&old+18<=q.y&&p.y+18>=q.y&&p.x>q.x-14&&p.x<q.x+84){p.y=q.y-18;p.vy=-620;beep(300,.12,'triangle',0,700)}}
+ if(p.y<260){const s=260-p.y;p.y=260;h+=s;for(const q of pl)q.y+=s;setScore(h/10|0)}
+ pl=pl.filter(q=>q.y<620);
+ let top=Math.min(...pl.map(q=>q.y));
+ while(top>-20){top-=Math.min(150,85+h/150);pl.push(plat(top))}
+ if(p.y>630)over('You fell');
+}
+function draw(){
+ x.fillStyle='#1b5583';x.fillRect(0,0,360,600);
+ x.fillStyle='#ffffff55';for(let i=0;i<30;i++)x.fillRect(i*97%360,(i*151+(h||0)*.2)%600,3,3);
+ for(const q of pl){x.fillStyle=q.v?'#ff8c61':'#6ee7a0';x.fillRect(q.x,q.y,70,12)}
+ x.fillStyle='#ffd166';x.beginPath();x.arc(p.x,p.y,18,0,7);x.fill();
+ x.fillStyle='#1d1600';x.fillRect(p.x-8,p.y-7,4,7);x.fillRect(p.x+4,p.y-7,4,7);
+}
+c.onpointerdown=e=>{touch=side(e);c.setPointerCapture(e.pointerId)};
+c.onpointerup=c.onpointercancel=()=>touch=0;
+reset();requestAnimationFrame(loop);
+</script>
